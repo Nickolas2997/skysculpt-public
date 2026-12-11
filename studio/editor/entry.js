@@ -3,22 +3,26 @@ import {workspaceAPI} from './workspace/api.js?v=0.30.1';
 import {authMessage} from './account/messages.js?v=0.30.1';
 import {studioConfig} from './studio-config.js?v=0.30.1';
 import {installPrivateAssets} from './beta-assets.js';
-// Startup v3. Complete static module graph, including image privacy and scene saves.
-// These are hints, not public copies: the worker still authorizes and verifies
-// every private response. Keep query strings aligned with the private imports.
+// Startup v4 (11 Dec 2026): the complete static module graph of the editor as
+// published (64 private modules, the new core's included). These are hints, not
+// public copies: the worker still authorizes and verifies every private response.
+// Keep query strings aligned with the private imports; a module missing here is
+// fetched one import generation later, which costs a whole signing round trip.
 const EDITOR_MODULES=[
- './app.js?v=0.30.1','./workspace/library.js?v=0.30.1','./show.js?v=0.30.1',
- './account/ui.js?v=0.30.1','./three-d/examples.js?v=0.30.1','./three-d/photo-client.js',
- './camera.js','./compat.js','./three-d/ui.js?v=0.30.1','./three-d/ai-client.js?v=0.30.1',
- './text-formation.js','./tool-help.js?v=0.30.1','./text-fonts.js','./engine.js',
- './formation.js','./photo.js','./calculation.js','./calculation-client.js','./fleet.js',
- './examples.js','./connections.js','./show-editor.js?v=0.30.1','./history.js',
- './scene-store.js?v=0.30.1','./timeline.js','./three-d/aws-client.js?v=0.30.1',
- './three-d/samples.js','./uniform.js','./text-topology.js','./text-spacing.js',
- './spatial.js','./three-d/model.js','./three-d/formation.js','./lineart.js','./logo.js',
- './tool-help.js','./three-d/visible-contours.js','./three-d/photo-color.js',
- './three-d/geometry.js','./structured-lines.js',
- './three-d/image-privacy.js','./workspace/scene-saves.js'
+ './app.js?v=0.30.1','./three-d/feature-client.js','./progress.js','./effects091.js','./three-d/image-privacy.js',
+ './workspace/library.js?v=0.30.3','./account/wallet.js?v=0.30.1','./workspace/scene-saves.js','./show.js?v=0.30.1',
+ './account/ui.js?v=0.30.1','./three-d/examples.js?v=0.30.1','./three-d/photo-client.js','./camera.js','./compat.js',
+ './motion.js','./three-d/aws-client.js','./core-client.js','./qr.js','./assistant.js','./solids.js',
+ './image-formats.js','./three-d/ui.js?v=0.30.1','./three-d/ai-client.js?v=0.30.1','./text-formation.js',
+ './tool-help.js?v=0.30.1','./text-fonts.js','./engine.js','./formation.js','./photo.js','./calculation.js',
+ './calculation-client.js','./three-d/model-choices.js','./lineart-online.js','./fixed-size.js','./planner-client.js',
+ './fleet.js','./examples.js','./connections.js','./show-editor.js?v=0.30.1','./history.js',
+ './scene-store.js?v=0.30.1','./timeline.js','./workspace/show-video.js','./three-d/aws-client.js?v=0.30.1',
+ './account/billing.js?v=0.30.1','./core-motion.js','./three-d/samples.js','./uniform.js','./text-topology.js',
+ './text-spacing.js','./spatial.js','./three-d/model.js','./three-d/formation.js','./lineart.js','./logo.js',
+ './three-d/geometry.js','./tool-help.js','./show-music.js','./three-d/visible-contours.js',
+ './three-d/photo-color.js','./three-d/feature-settings.js','./three-d/feature-selection.js','./structured-lines.js',
+ './tuple-map.js'
 ];
 function preloadEditorModules(){
  if(!document.createElement('link').relList?.supports?.('modulepreload'))return;
