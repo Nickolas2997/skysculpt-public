@@ -13,6 +13,11 @@ const SIGNING_ATTEMPTS=4;
 const TRANSIENT_STATUS=new Set([429,500,502,503,504]);
 const METADATA_BATCH_LIMIT=32;
 const METADATA_BATCH_MS=12;
+// v0.32 (11 Dec 2026): a request lost on the way no longer blocks the opening for 35 s.
+// A signing request with no answer is retried after 12 s; a download that stops
+// receiving data for 15 s is retried once with a fresh signature (URLs live 60 s).
+const SIGNING_TIMEOUT_MS=12000;
+const DOWNLOAD_STALL_MS=15000;
 let signingActive=0;
 const signingQueue=[];
 const metadataQueues=new Map();
@@ -52,7 +57,7 @@ async function responseCode(response){try{const data=await response.clone().json
 async function signedResponse(event,payload){
  const request=async token=>{
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),35000);
+  const timer=setTimeout(()=>controller.abort(),SIGNING_TIMEOUT_MS);
   try{return await fetch(API,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({...payload,build:BUILD})});}
   finally{clearTimeout(timer);}
@@ -142,19 +147,36 @@ function queuedMetadata(event,path){return new Promise(resolve=>{
  if(uniquePending(queue)>=METADATA_BATCH_LIMIT){if(queue.timer!==null){clearTimeout(queue.timer);queue.timer=null;}flushMetadataQueue(key);}
  else scheduleMetadataFlush(key,queue);
 });}
+async function download(url){
+ const controller=new AbortController();let timer=null;
+ const poke=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),DOWNLOAD_STALL_MS);};
+ poke();
+ try{
+  const object=await fetch(url,{mode:'cors',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal});
+  if(!object.ok){if(object.body)await object.body.cancel().catch(()=>{});return null;}
+  if(!object.body)return await object.arrayBuffer();
+  const reader=object.body.getReader(),parts=[];let size=0;
+  for(;;){poke();const {done,value}=await reader.read();if(done)break;parts.push(value);size+=value.byteLength;}
+  const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.byteLength;}
+  return bytes.buffer;
+ }catch{return null;}
+ finally{clearTimeout(timer);}
+}
 async function asset(event,path){
  try{
   if(event.request.method!=='GET')return denied('Method not allowed',405);
-  const signed=await queuedMetadata(event,path);
-  if(!signed.ok)return denied('Studio access is required or the editor needs reloading.',signed.status);
-  const meta=signed.meta,url=new URL(meta.url);
-  if(url.protocol!=='https:'||url.username||url.password||url.hostname!=='skysculpt-studio-library-207208119139-eu-north-1.s3.eu-north-1.amazonaws.com')return denied('Invalid asset storage',502);
-  const object=await fetch(url,{mode:'cors',credentials:'omit',redirect:'error',cache:'no-store'});
-  if(!object.ok)return denied('Unable to load editor asset',502);
-  const bytes=await object.arrayBuffer();
-  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-  if(hash!==meta.sha256)return denied('Editor asset integrity check failed',502);
-  return new Response(bytes,{headers:{'Content-Type':meta.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+  for(let attempt=0;attempt<2;attempt++){
+   const signed=await queuedMetadata(event,path);
+   if(!signed.ok)return denied('Studio access is required or the editor needs reloading.',signed.status);
+   const meta=signed.meta,url=new URL(meta.url);
+   if(url.protocol!=='https:'||url.username||url.password||url.hostname!=='skysculpt-studio-library-207208119139-eu-north-1.s3.eu-north-1.amazonaws.com')return denied('Invalid asset storage',502);
+   const bytes=await download(url);
+   if(!bytes){if(attempt===0)continue;return denied('Unable to load editor asset',502);}
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   if(hash!==meta.sha256)return denied('Editor asset integrity check failed',502);
+   return new Response(bytes,{headers:{'Content-Type':meta.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+  }
+  return denied('Unable to load editor asset',502);
  }catch{return denied('Private editor connection unavailable',503);}
 }
 self.addEventListener('fetch',event=>{
